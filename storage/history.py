@@ -22,7 +22,7 @@ class HistoryMessage(TypedDict):
 
 
 _CREATE_MESSAGES = """
-CREATE TABLE pet_chat.messages (
+CREATE TABLE IF NOT EXISTS app.chat_messages (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     session_key bytea NOT NULL,
     session bytea NOT NULL,
@@ -32,21 +32,21 @@ CREATE TABLE pet_chat.messages (
 )
 """
 _CREATE_INDEX = """
-CREATE INDEX messages_session_time_idx
-ON pet_chat.messages (session_key, timestamp DESC, id DESC)
+CREATE INDEX IF NOT EXISTS chat_messages_session_time_idx
+ON app.chat_messages (session_key, timestamp DESC, id DESC)
 """
 _SELECT_MESSAGES = """
 SELECT timestamp, role, content
-FROM pet_chat.messages
+FROM app.chat_messages
 WHERE session_key = %s AND session = %s
 ORDER BY timestamp DESC, id DESC
 LIMIT %s
 """
 _INSERT_MESSAGE = """
-INSERT INTO pet_chat.messages (session_key, session, role, content)
+INSERT INTO app.chat_messages (session_key, session, role, content)
 VALUES (%s, %s, %s, %s)
 """
-_SCHEMA_LOCK = int.from_bytes(sha256(b"pet_chat.history_schema").digest()[:8], signed=True)
+_SCHEMA_LOCK = int.from_bytes(sha256(b"app.chat_messages").digest()[:8], signed=True)
 
 
 def _session_values(session: str) -> tuple[bytes, bytes]:
@@ -74,7 +74,7 @@ class HistoryStore(PostgresPool):
 
     @staticmethod
     async def _table_exists(connection: AsyncConnection[Any]) -> bool:
-        cursor = await connection.execute("SELECT to_regclass('pet_chat.messages') IS NOT NULL")
+        cursor = await connection.execute("SELECT to_regclass('app.chat_messages') IS NOT NULL")
         row = await cursor.fetchone()
         return bool(row and row[0])
 
@@ -88,10 +88,10 @@ class HistoryStore(PostgresPool):
                 async with connection.transaction():
                     await connection.execute("SELECT pg_advisory_xact_lock(%s)", (_SCHEMA_LOCK,))
                     if not await self._table_exists(connection):
-                        cursor = await connection.execute("SELECT to_regnamespace('pet_chat') IS NOT NULL")
+                        cursor = await connection.execute("SELECT to_regnamespace('app') IS NOT NULL")
                         row = await cursor.fetchone()
                         if not row or not row[0]:
-                            await connection.execute("CREATE SCHEMA pet_chat")
+                            await connection.execute("CREATE SCHEMA IF NOT EXISTS app")
                         await connection.execute(_CREATE_MESSAGES)
                         await connection.execute(_CREATE_INDEX)
             self._initialized = True
@@ -131,10 +131,10 @@ class HistoryStore(PostgresPool):
 
     async def check(self) -> None:
         async with self._history_connection() as connection:
-            await connection.execute("SELECT timestamp, role, content FROM pet_chat.messages LIMIT 0")
+            await connection.execute("SELECT timestamp, role, content FROM app.chat_messages LIMIT 0")
             cursor = await connection.execute(
-                "SELECT has_table_privilege('pet_chat.messages', 'INSERT') "
-                "AND has_table_privilege('pet_chat.messages', 'DELETE')"
+                "SELECT has_table_privilege('app.chat_messages', 'INSERT') "
+                "AND has_table_privilege('app.chat_messages', 'DELETE')"
             )
             row = await cursor.fetchone()
             if not row or not row[0]:
@@ -173,5 +173,5 @@ class HistoryStore(PostgresPool):
         values = _session_values(session)
         async with self._locked_session(values) as connection:
             await connection.execute(
-                "DELETE FROM pet_chat.messages WHERE session_key = %s AND session = %s", values
+                "DELETE FROM app.chat_messages WHERE session_key = %s AND session = %s", values
             )

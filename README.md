@@ -46,7 +46,7 @@ cp .env.example .env
 
 Заполните в `.env` `API_KEY`, `BUSINESS_DATABASE_URL` и параметры LiteLLM. В `BUSINESS_SCHEMAS` укажите бизнес-схемы JSON-массивом. Роль `BUSINESS_DATABASE_URL` получает `USAGE` на эти схемы и права `SELECT`, `UPDATE` и `INSERT` на разрешённые бизнес-данные. Разворачивайте сами бизнес-схемы штатными миграциями приложения. `ddl.sql` служит источником описаний для начального каталога.
 
-История хранится в PostgreSQL в схеме `pet_chat`. Для отдельной роли или базы задайте `HISTORY_DATABASE_URL`. Роль истории должна иметь возможность создавать таблицы в `pet_chat`. Администратор может создать схему командой `CREATE SCHEMA pet_chat AUTHORIZATION pet_history` для роли `pet_history`.
+История хранится в таблице `app.chat_messages`. Для отдельной роли или базы задайте `HISTORY_DATABASE_URL`. Роль истории должна иметь возможность создавать таблицы в `app`. Администратор может создать схему командой `CREATE SCHEMA app AUTHORIZATION pet_history` для роли `pet_history`.
 
 Запустите Qdrant с постоянным томом или укажите адрес существующего экземпляра Qdrant 1.16+ в `QDRANT_URL`.
 Для запуска с существующими данными укажите имя текущего тома в аргументе `-v`.

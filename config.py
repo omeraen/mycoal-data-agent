@@ -39,7 +39,7 @@ class CatalogSettings(BaseSettings):
             if (
                 not name.strip()
                 or "\x00" in name
-                or name in {"information_schema", "pet_chat"}
+                or name in {"information_schema", "app"}
                 or name.lower().startswith("pg_")
             ):
                 raise ValueError("System and chat storage schemas are outside the business schemas")
