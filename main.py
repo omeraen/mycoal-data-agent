@@ -118,7 +118,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.readiness = Readiness(settings, business, history, catalog, embeddings, client)
             yield
 
-    app = FastAPI(title="PostgreSQL chat agent", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(title="mycoal-data-agent", version="1.0.0", lifespan=lifespan)
     install_error_handlers(app)
     app.add_middleware(ApiKeyMiddleware, api_key=settings.api_key.get_secret_value())
     for router in (chat.router, stt.router, sessions.router, health.router):

@@ -1,5 +1,5 @@
 x-app-image: &app-image
-  image: postgres-chat:local
+  image: mycoal-data-agent:local
   build: .
   platform: linux/amd64
   init: true
