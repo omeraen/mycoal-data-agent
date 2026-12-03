@@ -339,7 +339,7 @@ async def bootstrap_catalog(
     with _catalog_lock(path):
         if if_missing:
             published = await catalog.find_published()
-            if published is not None:
+            if published is not None and published.model == settings.embedding_model:
                 return published
         ddl = path.read_text(encoding="utf-8")
         tables = _read_tables(ddl, settings.business_schemas, legacy=True)
@@ -356,7 +356,7 @@ async def refresh_catalog(
         previous_ddl = path.read_text(encoding="utf-8") if path.exists() else ""
         previous = _read_tables(previous_ddl, settings.business_schemas, legacy=True)
         snapshot = await take_snapshot(
-            settings.database_url.get_secret_value(),
+            settings.business_database_url.get_secret_value(),
             settings.business_schemas,
             binary=settings.pg_dump_binary,
             timeout=settings.db_timeout,

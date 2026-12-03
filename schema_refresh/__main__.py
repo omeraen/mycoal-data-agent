@@ -32,7 +32,7 @@ def main() -> int:
     )
     modes.add_argument(
         "--bootstrap-if-missing", action="store_true",
-        help="Build the initial catalog only when the catalog alias is absent",
+        help="Build the catalog if none is published for the configured embedding model",
     )
     args = parser.parse_args()
 

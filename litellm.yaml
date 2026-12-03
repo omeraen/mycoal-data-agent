@@ -1,26 +1,26 @@
 model_list:
-  - model_name: os.environ/PET_CHAT_MODEL
+  - model_name: os.environ/CHAT_MODEL
     litellm_params:
-      model: os.environ/PET_UPSTREAM_CHAT_MODEL
-      api_base: os.environ/PET_UPSTREAM_BASE_URL
-      api_key: os.environ/PET_UPSTREAM_API_KEY
-  - model_name: os.environ/PET_SCHEMA_MODEL
+      model: os.environ/CHAT_MODEL
+      api_base: os.environ/PROVIDER_BASE_URL
+      api_key: os.environ/PROVIDER_API_KEY
+  - model_name: os.environ/SCHEMA_MODEL
     litellm_params:
-      model: os.environ/PET_UPSTREAM_SCHEMA_MODEL
-      api_base: os.environ/PET_UPSTREAM_BASE_URL
-      api_key: os.environ/PET_UPSTREAM_API_KEY
-  - model_name: os.environ/PET_EMBEDDING_MODEL
+      model: os.environ/SCHEMA_MODEL
+      api_base: os.environ/PROVIDER_BASE_URL
+      api_key: os.environ/PROVIDER_API_KEY
+  - model_name: os.environ/EMBEDDING_MODEL
     litellm_params:
-      model: os.environ/PET_UPSTREAM_EMBEDDING_MODEL
-      api_base: os.environ/PET_UPSTREAM_BASE_URL
-      api_key: os.environ/PET_UPSTREAM_API_KEY
+      model: os.environ/EMBEDDING_MODEL
+      api_base: os.environ/PROVIDER_BASE_URL
+      api_key: os.environ/PROVIDER_API_KEY
     model_info:
       mode: embedding
-  - model_name: os.environ/PET_STT_MODEL
+  - model_name: os.environ/STT_MODEL
     litellm_params:
-      model: os.environ/PET_UPSTREAM_STT_MODEL
-      api_base: os.environ/PET_UPSTREAM_BASE_URL
-      api_key: os.environ/PET_UPSTREAM_API_KEY
+      model: os.environ/STT_MODEL
+      api_base: os.environ/PROVIDER_BASE_URL
+      api_key: os.environ/PROVIDER_API_KEY
     model_info:
       mode: audio_transcription
 

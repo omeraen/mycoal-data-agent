@@ -68,7 +68,7 @@ class HistoryTurn:
 
 class HistoryStore(PostgresPool):
     def __init__(self, dsn: str, *, timeout: float) -> None:
-        super().__init__(dsn, timeout=timeout, name="pet-history")
+        super().__init__(dsn, timeout=timeout, name="history-db")
         self._initialized = False
         self._initializing = asyncio.Lock()
 

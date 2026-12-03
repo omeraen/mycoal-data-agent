@@ -97,12 +97,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 search_limit=settings.schema_search_limit,
             )
             business = PostgresStorage(
-                settings.database_url.get_secret_value(),
+                settings.business_database_url.get_secret_value(),
                 settings.business_schemas,
                 timeout=settings.db_timeout,
                 max_rows=settings.sql_max_rows,
             )
-            history_dsn = settings.history_database_url or settings.database_url
+            history_dsn = settings.history_database_url or settings.business_database_url
             history = HistoryStore(history_dsn.get_secret_value(), timeout=settings.db_timeout)
             stack.push_async_callback(business.close)
             stack.push_async_callback(history.close)

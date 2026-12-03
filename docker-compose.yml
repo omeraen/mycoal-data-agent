@@ -1,5 +1,5 @@
-x-pet-image: &pet-image
-  image: pet-service:local
+x-app-image: &app-image
+  image: postgres-chat:local
   build: .
   platform: linux/amd64
   init: true
@@ -7,16 +7,16 @@ x-pet-image: &pet-image
     - host.docker.internal:host-gateway
 
 x-catalog-env: &catalog-env
-  PET_LITELLM_BASE_URL: http://litellm:4000/v1
-  PET_LITELLM_API_KEY: ${PET_LITELLM_API_KEY:?Set PET_LITELLM_API_KEY in .env}
-  PET_EMBEDDING_MODEL: ${PET_EMBEDDING_MODEL:-pet-embeddings-v1}
-  PET_MODEL_TIMEOUT:
-  PET_QDRANT_URL: http://qdrant:6333
-  PET_QDRANT_API_KEY: ${QDRANT__SERVICE__API_KEY:-}
-  PET_QDRANT_CATALOG_ALIAS:
-  PET_QDRANT_TIMEOUT:
-  PET_SCHEMA_SEARCH_LIMIT:
-  PET_BUSINESS_SCHEMAS:
+  LITELLM_BASE_URL: http://litellm:4000/v1
+  LITELLM_API_KEY: ${LITELLM_API_KEY}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL}
+  MODEL_TIMEOUT:
+  QDRANT_URL: http://qdrant:6333
+  QDRANT_API_KEY: ${QDRANT__SERVICE__API_KEY}
+  QDRANT_CATALOG_ALIAS:
+  QDRANT_TIMEOUT:
+  SCHEMA_SEARCH_LIMIT:
+  BUSINESS_SCHEMAS:
 
 x-catalog-services: &catalog-services
   litellm:
@@ -26,23 +26,24 @@ x-catalog-services: &catalog-services
 
 services:
   api:
-    <<: *pet-image
+    <<: *app-image
     depends_on:
       catalog-init:
         condition: service_completed_successfully
     environment:
       <<: *catalog-env
-      PET_API_KEY: ${PET_API_KEY:?Set PET_API_KEY in .env}
-      PET_DATABASE_URL: ${PET_DATABASE_URL:?Set PET_DATABASE_URL in .env}
-      PET_HISTORY_DATABASE_URL:
-      PET_CHAT_MODEL:
-      PET_STT_MODEL:
-      PET_DB_TIMEOUT:
-      PET_READINESS_TIMEOUT:
-      PET_HISTORY_CONTEXT_MESSAGES:
-      PET_SQL_MAX_ROWS:
+      API_KEY: ${API_KEY}
+      UVICORN_PORT: ${HTTP_PORT}
+      BUSINESS_DATABASE_URL: ${BUSINESS_DATABASE_URL}
+      HISTORY_DATABASE_URL:
+      CHAT_MODEL: ${CHAT_MODEL}
+      STT_MODEL: ${STT_MODEL}
+      DB_TIMEOUT:
+      READINESS_TIMEOUT:
+      HISTORY_CONTEXT_MESSAGES:
+      SQL_MAX_ROWS:
     ports:
-      - "${PET_HTTP_HOST:-127.0.0.1}:${PET_HTTP_PORT:-8000}:8000"
+      - "0.0.0.0:${HTTP_PORT}:${HTTP_PORT}"
     healthcheck:
       test:
         - CMD
@@ -50,8 +51,9 @@ services:
         - -c
         - >-
           import os, urllib.request as u;
-          u.urlopen(u.Request('http://127.0.0.1:8000/health/live',
-          headers={'X-API-Key': os.environ['PET_API_KEY']}), timeout=3).close()
+          url = f"http://127.0.0.1:{os.environ['UVICORN_PORT']}/health/live";
+          u.urlopen(u.Request(url,
+          headers={'X-API-Key': os.environ['API_KEY']}), timeout=3).close()
       interval: 10s
       timeout: 5s
       retries: 5
@@ -59,20 +61,16 @@ services:
     restart: unless-stopped
 
   litellm:
-    <<: *pet-image
+    <<: *app-image
     command: [litellm, --config, /app/litellm.yaml, --host, 0.0.0.0, --port, "4000"]
     environment:
-      LITELLM_MASTER_KEY: ${PET_LITELLM_API_KEY:?Set PET_LITELLM_API_KEY in .env}
-      PET_CHAT_MODEL: ${PET_CHAT_MODEL:-pet-chat}
-      PET_SCHEMA_MODEL: ${PET_SCHEMA_MODEL:-pet-schema}
-      PET_EMBEDDING_MODEL: ${PET_EMBEDDING_MODEL:-pet-embeddings-v1}
-      PET_STT_MODEL: ${PET_STT_MODEL:-pet-stt}
-      PET_UPSTREAM_CHAT_MODEL: ${PET_UPSTREAM_CHAT_MODEL:?Set PET_UPSTREAM_CHAT_MODEL in .env}
-      PET_UPSTREAM_SCHEMA_MODEL: ${PET_UPSTREAM_SCHEMA_MODEL:?Set PET_UPSTREAM_SCHEMA_MODEL in .env}
-      PET_UPSTREAM_EMBEDDING_MODEL: ${PET_UPSTREAM_EMBEDDING_MODEL:?Set PET_UPSTREAM_EMBEDDING_MODEL in .env}
-      PET_UPSTREAM_STT_MODEL: ${PET_UPSTREAM_STT_MODEL:?Set PET_UPSTREAM_STT_MODEL in .env}
-      PET_UPSTREAM_BASE_URL:
-      PET_UPSTREAM_API_KEY:
+      LITELLM_MASTER_KEY: ${LITELLM_API_KEY}
+      CHAT_MODEL: ${CHAT_MODEL}
+      SCHEMA_MODEL: ${SCHEMA_MODEL}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL}
+      STT_MODEL: ${STT_MODEL}
+      PROVIDER_BASE_URL:
+      PROVIDER_API_KEY:
     healthcheck:
       test:
         - CMD
@@ -108,7 +106,7 @@ services:
     restart: unless-stopped
 
   catalog-init:
-    <<: *pet-image
+    <<: *app-image
     command: [python, -m, schema_refresh, --bootstrap-if-missing]
     depends_on: *catalog-services
     environment: *catalog-env
@@ -116,15 +114,15 @@ services:
       - catalog-data:/var/lib/pet/catalog
 
   schema-refresh:
-    <<: *pet-image
+    <<: *app-image
     profiles: [maintenance]
     command: [python, -m, schema_refresh]
     depends_on: *catalog-services
     environment:
       <<: *catalog-env
-      PET_DATABASE_URL: ${PET_DATABASE_URL:?Set PET_DATABASE_URL in .env}
-      PET_SCHEMA_MODEL:
-      PET_DB_TIMEOUT:
+      BUSINESS_DATABASE_URL: ${BUSINESS_DATABASE_URL}
+      SCHEMA_MODEL: ${SCHEMA_MODEL}
+      DB_TIMEOUT:
     volumes:
       - catalog-data:/var/lib/pet/catalog
 
@@ -132,8 +130,8 @@ services:
     image: postgres:17-trixie
     profiles: [local-db]
     environment:
-      POSTGRES_PASSWORD: ${PET_POSTGRES_PASSWORD:-}
-      POSTGRES_DB: ${PET_POSTGRES_DB:-business}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:

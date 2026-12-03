@@ -274,7 +274,7 @@ class PostgresStorage(PostgresPool):
         timeout: float,
         max_rows: int,
     ) -> None:
-        super().__init__(dsn, timeout=timeout, name="pet-business")
+        super().__init__(dsn, timeout=timeout, name="business-db")
         self._schemas = frozenset(business_schemas)
         self._max_rows = max_rows
 
