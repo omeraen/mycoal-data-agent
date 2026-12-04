@@ -1,16 +1,9 @@
 from __future__ import annotations
 
-import asyncio
-import fcntl
-import logging
-import os
 import re
 from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
-from stat import S_IMODE
-from tempfile import NamedTemporaryFile
+from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from openai import AsyncOpenAI
@@ -20,15 +13,13 @@ from pglast.parser import ParseError
 from pglast.stream import RawStream, maybe_double_quote_name
 from psycopg import sql
 
-from api.errors import ServiceError
 from schema_refresh.agent import SchemaDocumenter, TableDocumentation
 from schema_refresh.snapshot import TableName, take_snapshot
+from storage.catalog_snapshots import CatalogSnapshot, CatalogSnapshots
 from storage.qdrant import PublishedCatalog, QdrantCatalog
 
 if TYPE_CHECKING:
     from config import CatalogSettings, RefreshSettings
-
-logger = logging.getLogger(__name__)
 
 _DEFAULT_SCHEMA = "public"
 _GENERATED_PREFIX = "Описание по снимку:\n"
@@ -288,103 +279,72 @@ def _comment_sql(table: _Table, docs: TableDocumentation) -> list[str]:
     return statements
 
 
-@contextmanager
-def _catalog_lock(path: Path) -> Iterator[None]:
-    lock_path = path.with_name(path.name + ".lock")
-    with lock_path.open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise RuntimeError(f"A catalog update is already using {path}") from exc
-        yield
+def _schema_hash(ddl: str) -> bytes:
+    statements = (
+        RawStream()(statement)
+        for _, statement in _statements(ddl, legacy=False)
+        if statement is not None and not isinstance(statement, ast.VariableSetStmt)
+    )
+    return sha256("\n".join(statements).encode("utf-8")).digest()
 
 
-def _stage_ddl(path: Path, ddl: str) -> Path:
-    staged = None
-    try:
-        with NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", delete=False
-        ) as temp:
-            staged = Path(temp.name)
-            if path.exists():
-                os.fchmod(temp.fileno(), S_IMODE(path.stat().st_mode))
-            temp.write(ddl)
-            temp.flush()
-            os.fsync(temp.fileno())
-    except OSError:
-        if staged is not None:
-            staged.unlink(missing_ok=True)
-        raise
-    return staged
-
-
-async def _publish_ddl(
-    catalog: QdrantCatalog, collection: PublishedCatalog, staged: Path, path: Path
-) -> None:
-    previous = await catalog.switch_alias(collection.name)
-    try:
-        staged.replace(path)
-    except OSError:
-        try:
-            await catalog.switch_alias(previous)
-        except ServiceError:
-            logger.exception("Could not restore the Qdrant alias after a DDL write failure")
-        raise
-
-
-async def bootstrap_catalog(
-    settings: CatalogSettings, catalog: QdrantCatalog, *, if_missing: bool = False
+async def _publish_snapshot(
+    snapshots: CatalogSnapshots, catalog: QdrantCatalog, snapshot: CatalogSnapshot, model: str
 ) -> PublishedCatalog:
-    path = settings.ddl_path.resolve()
-    with _catalog_lock(path):
-        if if_missing:
-            published = await catalog.find_published()
-            if published is not None and published.model == settings.embedding_model:
-                return published
-        ddl = path.read_text(encoding="utf-8")
-        tables = _read_tables(ddl, settings.business_schemas, legacy=True)
-        collection = await catalog.build_collection(_descriptions(tables))
-        await catalog.switch_alias(collection.name)
+    if snapshot.embedding_model != model:
+        snapshot = await snapshots.save(snapshot.schema_hash, snapshot.schema_ddl, snapshot.descriptions, model)
+    collection = await catalog.find_collection(snapshot.qdrant_collection) if snapshot.qdrant_collection else None
+    if collection is None or collection.model != model:
+        collection = await catalog.build_collection(snapshot.descriptions)
+        await snapshots.save_collection(snapshot.id, collection.name)
+    await catalog.switch_alias(collection.name)
+    await snapshots.mark_published(snapshot.id)
     return collection
 
 
-async def refresh_catalog(
-    settings: RefreshSettings, catalog: QdrantCatalog, client: AsyncOpenAI
+async def bootstrap_catalog(
+    settings: CatalogSettings, catalog: QdrantCatalog, snapshots: CatalogSnapshots, *, if_missing: bool = False
 ) -> PublishedCatalog:
-    path = settings.ddl_path.resolve()
-    with _catalog_lock(path):
-        previous_ddl = path.read_text(encoding="utf-8") if path.exists() else ""
-        previous = _read_tables(previous_ddl, settings.business_schemas, legacy=True)
-        snapshot = await take_snapshot(
-            settings.business_database_url.get_secret_value(),
-            settings.business_schemas,
-            binary=settings.pg_dump_binary,
-            timeout=settings.db_timeout,
+    snapshot = await snapshots.latest() if if_missing else None
+    if snapshot is None:
+        ddl = settings.ddl_path.read_text(encoding="utf-8")
+        tables = _read_tables(ddl, settings.business_schemas, legacy=True)
+        schema_hash = sha256(b"seed\0" + ddl.encode("utf-8")).digest()
+        snapshot = await snapshots.save(schema_hash, ddl, _descriptions(tables), settings.embedding_model)
+    return await _publish_snapshot(snapshots, catalog, snapshot, settings.embedding_model)
+
+
+async def refresh_catalog(
+    settings: RefreshSettings, catalog: QdrantCatalog, client: AsyncOpenAI, snapshots: CatalogSnapshots
+) -> PublishedCatalog:
+    previous = await snapshots.latest()
+    snapshot = await take_snapshot(
+        settings.business_database_url.get_secret_value(),
+        settings.business_schemas,
+        binary=settings.pg_dump_binary,
+        timeout=settings.db_timeout,
+    )
+    schema_hash = _schema_hash(snapshot.ddl)
+    if previous is not None and previous.schema_hash == schema_hash:
+        return await _publish_snapshot(snapshots, catalog, previous, settings.embedding_model)
+
+    previous_ddl = previous.schema_ddl if previous is not None else ""
+    if previous is None and settings.ddl_path.is_file():
+        previous_ddl = settings.ddl_path.read_text(encoding="utf-8")
+    previous_tables = _read_tables(previous_ddl, settings.business_schemas, legacy=True)
+    tables = _read_tables(snapshot.ddl, settings.business_schemas)
+
+    documenter = SchemaDocumenter(client, settings.schema_model)
+    comments = []
+    for name, table in tables.items():
+        if name in previous_tables:
+            table.preserve_notes_from(previous_tables[name])
+        docs = await documenter.describe(
+            table.qualified_name, table.describe(), table.columns, snapshot.samples.get(name, [])
         )
-        tables = _read_tables(snapshot.ddl, settings.business_schemas)
+        comments.extend(_comment_sql(table, docs))
 
-        documenter = SchemaDocumenter(client, settings.schema_model)
-        comments = []
-        for name, table in tables.items():
-            if name in previous:
-                table.preserve_notes_from(previous[name])
-            docs = await documenter.describe(
-                table.qualified_name, table.describe(), table.columns, snapshot.samples.get(name, [])
-            )
-            comments.extend(_comment_sql(table, docs))
-
-        ddl = snapshot.ddl.rstrip() + "\n\n" + "\n".join(comments) + "\n"
-        candidate = _read_tables(ddl, settings.business_schemas)
-        staged = _stage_ddl(path, ddl)
-        try:
-            collection = await catalog.build_collection(_descriptions(candidate))
-            publication = asyncio.create_task(_publish_ddl(catalog, collection, staged, path))
-            try:
-                await asyncio.shield(publication)
-            except asyncio.CancelledError:
-                # Finish both publication steps before releasing the file lock.
-                await publication
-                raise
-        finally:
-            staged.unlink(missing_ok=True)
-        return collection
+    ddl = snapshot.ddl.rstrip() + "\n\n" + "\n".join(comments) + "\n"
+    candidate = _read_tables(ddl, settings.business_schemas)
+    saved = await snapshots.save(schema_hash, ddl, _descriptions(candidate), settings.embedding_model)
+    return await _publish_snapshot(snapshots, catalog, saved, settings.embedding_model)

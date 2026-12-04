@@ -63,7 +63,6 @@ class RefreshSettings(DatabaseSettings):
 
 class Settings(DatabaseSettings):
     api_key: SecretStr = Field(min_length=1)
-    history_database_url: SecretStr | None = None
     chat_model: str = Field(min_length=1)
     stt_model: str = Field(min_length=1)
     readiness_timeout: float = Field(default=5, gt=0, allow_inf_nan=False)

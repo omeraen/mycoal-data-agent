@@ -16,7 +16,9 @@ x-catalog-env: &catalog-env
   QDRANT_CATALOG_ALIAS:
   QDRANT_TIMEOUT:
   SCHEMA_SEARCH_LIMIT:
+  BUSINESS_DATABASE_URL: ${BUSINESS_DATABASE_URL}
   BUSINESS_SCHEMAS:
+  DB_TIMEOUT:
 
 x-catalog-services: &catalog-services
   litellm:
@@ -34,11 +36,8 @@ services:
       <<: *catalog-env
       API_KEY: ${API_KEY}
       UVICORN_PORT: ${HTTP_PORT}
-      BUSINESS_DATABASE_URL: ${BUSINESS_DATABASE_URL}
-      HISTORY_DATABASE_URL:
       CHAT_MODEL: ${CHAT_MODEL}
       STT_MODEL: ${STT_MODEL}
-      DB_TIMEOUT:
       READINESS_TIMEOUT:
       HISTORY_CONTEXT_MESSAGES:
       SQL_MAX_ROWS:
@@ -110,8 +109,6 @@ services:
     command: [python, -m, schema_refresh, --bootstrap-if-missing]
     depends_on: *catalog-services
     environment: *catalog-env
-    volumes:
-      - catalog-data:/var/lib/pet/catalog
 
   schema-refresh:
     <<: *app-image
@@ -120,11 +117,7 @@ services:
     depends_on: *catalog-services
     environment:
       <<: *catalog-env
-      BUSINESS_DATABASE_URL: ${BUSINESS_DATABASE_URL}
       SCHEMA_MODEL: ${SCHEMA_MODEL}
-      DB_TIMEOUT:
-    volumes:
-      - catalog-data:/var/lib/pet/catalog
 
   postgres:
     image: postgres:17-trixie
@@ -142,6 +135,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  catalog-data:
   qdrant-data:
   postgres-data:

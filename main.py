@@ -72,7 +72,7 @@ class Readiness:
 
         business, history, qdrant, chat_model, embedding_model = await asyncio.gather(
             self._probe("business database", self.business.check),
-            self._probe("history database", self.history.check),
+            self._probe("chat history", self.history.check),
             published,
             probe_embedding_model(),
             self._probe("chat model", self._check_chat_model),
@@ -96,14 +96,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 qdrant_http, embeddings, settings.qdrant_catalog_alias,
                 search_limit=settings.schema_search_limit,
             )
+            database_url = settings.business_database_url.get_secret_value()
             business = PostgresStorage(
-                settings.business_database_url.get_secret_value(),
+                database_url,
                 settings.business_schemas,
                 timeout=settings.db_timeout,
                 max_rows=settings.sql_max_rows,
             )
-            history_dsn = settings.history_database_url or settings.business_database_url
-            history = HistoryStore(history_dsn.get_secret_value(), timeout=settings.db_timeout)
+            history = HistoryStore(database_url, timeout=settings.db_timeout)
             stack.push_async_callback(business.close)
             stack.push_async_callback(history.close)
             await business.open()

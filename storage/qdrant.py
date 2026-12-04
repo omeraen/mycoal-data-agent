@@ -82,6 +82,15 @@ class QdrantCatalog:
         name = await self._alias_target()
         return await self._collection(name) if name is not None else None
 
+    async def find_collection(self, name: str) -> PublishedCatalog | None:
+        try:
+            return await self._collection(name)
+        except ServiceError as exc:
+            error = exc.__cause__
+            if isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 404:
+                return None
+            raise
+
     async def resolve(self) -> PublishedCatalog:
         catalog = await self.find_published()
         if catalog is None:
